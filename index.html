@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>太陽專業清洗 · 管理系統</title>
-<!-- v2026112209 -->
+<!-- v2026112210 -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -1005,19 +1005,39 @@ async function initCloudSync() {
       const d = await res.json();
       // On startup, apply cloud data for keys where we have no in-flight local write
       // Also: if local data is newer than cloud (e.g. cloud was cleared), push local data back up
+      // Extract cloud order/member counts for comparison
+      const cloudOrdersRaw = d.orders;
+      const cloudOrdersVal = cloudOrdersRaw?.value !== undefined ? cloudOrdersRaw.value : (Array.isArray(cloudOrdersRaw) ? cloudOrdersRaw : []);
+      const cloudOrdersTs = cloudOrdersRaw?._ts || 0;
+      const cloudMembersRaw = d.members;
+      const cloudMembersVal = cloudMembersRaw?.value !== undefined ? cloudMembersRaw.value : (Array.isArray(cloudMembersRaw) ? cloudMembersRaw : []);
+
       const ordersApplied = applyCloudKey(ORDERS_KEY, d.orders, (data) => {
         const { orderList, changed } = migrateOrders(data);
         orders = orderList;
         localStorage.setItem('cf_orders', JSON.stringify(orders));
         if (changed) cloudSave(ORDERS_KEY, orders);
       });
+      // Push local to cloud if: not applied (local newer) OR local has more orders than cloud
       if (!ordersApplied && orders.length > 0) {
-        // Local is newer — push it back up to restore cloud
         const localTs = _localWriteTs[ORDERS_KEY] || parseInt(localStorage.getItem('cf_orders_local_ts')||'0',10) || Date.now();
         _localWriteTs[ORDERS_KEY] = localTs;
         pushToCloud(ORDERS_KEY, orders);
         console.log('[Sync] Local orders newer than cloud — pushing', orders.length, 'orders to Worker');
+      } else if (ordersApplied && orders.length > (cloudOrdersVal.length||0)) {
+        // Local has more orders even after cloud was applied — shouldn't happen but push to be safe
+        const localTs = Date.now();
+        _localWriteTs[ORDERS_KEY] = localTs;
+        pushToCloud(ORDERS_KEY, orders);
+        console.log('[Sync] Local has more orders after cloud apply — pushing', orders.length);
+      } else if (!ordersApplied && orders.length === 0 && (cloudOrdersVal.length||0) > 0) {
+        // Cloud has data, local is empty — apply cloud
+        const { orderList, changed } = migrateOrders(cloudOrdersVal);
+        orders = orderList;
+        localStorage.setItem('cf_orders', JSON.stringify(orders));
+        if(changed) cloudSave(ORDERS_KEY, orders);
       }
+
       const membersApplied = applyCloudKey(MEMBERS_KEY, d.members, (data) => {
         members = data;
         localStorage.setItem('cf_members', JSON.stringify(data));
