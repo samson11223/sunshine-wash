@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>太陽專業清洗 · 管理系統</title>
-<!-- v2026112206 -->
+<!-- v2026112207 -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -832,8 +832,10 @@ const _pushInFlight = {};
 function cloudSave(key, data) {
   // Save locally immediately
   localStorage.setItem('cf_' + key, JSON.stringify(data));
-  // Record local write time for this session (in-memory, not localStorage)
-  _localWriteTs[key] = Date.now();
+  // Record local write time — persist to localStorage so it survives page reload
+  const ts = Date.now();
+  _localWriteTs[key] = ts;
+  localStorage.setItem('cf_' + key + '_local_ts', String(ts));
   // Per-key debounce — different keys never cancel each other
   clearTimeout(_syncTimers[key]);
   _pushInFlight[key] = true;
@@ -969,13 +971,13 @@ function applyCloudKey(key, rawCloudVal, applyFn) {
   const unwrapped = unwrapCloudValue(rawCloudVal);
   if(!unwrapped || unwrapped.data === null || unwrapped.data === undefined) return false;
   const cloudTs = unwrapped.ts || 0;
-  const localWriteTs = _localWriteTs[key] || 0; // in-memory: set when THIS device wrote
-  const pushPending = _pushInFlight[key] || false;
-  // Block overwrite if this device wrote more recently than the cloud version
-  // AND a push is still in flight (hasn't been confirmed in cloud yet)
-  if(pushPending && localWriteTs > cloudTs) return false;
-  // Also block if we wrote very recently (< 5s) regardless — safety buffer
-  if(localWriteTs > 0 && (Date.now() - localWriteTs) < 5000) return false;
+  // Read localWriteTs from memory first, then fall back to persisted localStorage value
+  const localWriteTs = _localWriteTs[key] || parseInt(localStorage.getItem('cf_' + key + '_local_ts') || '0', 10);
+  // Block overwrite if:
+  // 1. Cloud has a timestamp (new format) AND local is more recent → local is newer, don't clobber
+  // 2. Cloud has no timestamp (old format) AND we wrote very recently (< 60s) → protect against immediate overwrite
+  if(cloudTs > 0 && localWriteTs > cloudTs) return false;
+  if(cloudTs === 0 && localWriteTs > 0 && (Date.now() - localWriteTs) < 60000) return false;
   applyFn(unwrapped.data);
   return true;
 }
