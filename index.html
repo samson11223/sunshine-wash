@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>太陽專業清洗 · 管理系統</title>
-<!-- v2026112208 -->
+<!-- v2026112209 -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -710,6 +710,17 @@
   <div id="page-analytics" class="page">
     <div class="section-header"><div class="section-title">數據分析 — Samson</div></div>
 
+    <!-- EMERGENCY SYNC PANEL -->
+    <div id="emergency-sync-card" class="card" style="border:2px solid var(--danger);background:#fff8f8;margin-bottom:12px;">
+      <div class="card-title" style="color:var(--danger);">🚨 緊急數據同步</div>
+      <div id="emergency-sync-status" style="font-size:14px;margin-bottom:10px;color:var(--text-muted);">本機訂單數量載入中...</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-danger btn-sm" onclick="emergencyPushAll()" id="btn-emergency-push">📤 強制上傳本機所有數據到雲端</button>
+        <button class="btn btn-sm" style="background:var(--info);color:#fff;" onclick="checkCloudOrders()" id="btn-check-cloud">☁ 查看雲端有多少訂單</button>
+      </div>
+      <div id="emergency-sync-result" style="margin-top:10px;font-size:13px;"></div>
+    </div>
+
     <!-- PENDING REFUNDS -->
     <div class="card" id="analytics-pending-refunds-card" style="border:2px solid var(--danger);display:none;">
       <div class="card-title" style="color:var(--danger);">待審核退款申請</div>
@@ -1401,6 +1412,43 @@ function confirmBossLogin(){
     document.getElementById('boss-pw-input').value='';
   }
 }
+// ==================== EMERGENCY SYNC ====================
+function updateEmergencySyncStatus(){
+  const el=document.getElementById('emergency-sync-status');
+  if(!el) return;
+  el.textContent=`本機訂單數量：${orders.length} 張（會員：${members.length}）`;
+}
+async function checkCloudOrders(){
+  const res=document.getElementById('emergency-sync-result');
+  res.textContent='正在查詢雲端...';
+  try{
+    const r=await fetch(`${WORKER_URL}/all`,{headers:{Authorization:`Bearer ${WORKER_TOKEN}`}});
+    const d=await r.json();
+    const cloudOrders=d.orders?.value||d.orders||[];
+    const cloudMembers=d.members?.value||d.members||[];
+    res.style.color='var(--info)';
+    res.textContent=`☁ 雲端：${cloudOrders.length} 張訂單，${cloudMembers.length} 個會員`;
+  }catch(e){res.style.color='var(--danger)';res.textContent='查詢失敗：'+e.message;}
+}
+async function emergencyPushAll(){
+  if(!confirm(`確定強制上傳本機 ${orders.length} 張訂單到雲端？（會覆蓋雲端現有數據）`)) return;
+  const res=document.getElementById('emergency-sync-result');
+  const btn=document.getElementById('btn-emergency-push');
+  btn.disabled=true; res.style.color=''; res.textContent='正在上傳...';
+  try{
+    const ts=Date.now();
+    _localWriteTs[ORDERS_KEY]=ts;
+    _localWriteTs[MEMBERS_KEY]=ts;
+    localStorage.setItem('cf_orders_local_ts',String(ts));
+    localStorage.setItem('cf_members_local_ts',String(ts));
+    await pushToCloud(ORDERS_KEY, orders);
+    await pushToCloud(MEMBERS_KEY, members);
+    res.style.color='green';
+    res.textContent=`✅ 上傳成功！${orders.length} 張訂單、${members.length} 個會員已同步到雲端`;
+  }catch(e){res.style.color='var(--danger)';res.textContent='上傳失敗：'+e.message;}
+  finally{btn.disabled=false;}
+}
+
 function setRole(role){
   currentRole=role;
   document.getElementById('btn-staff').classList.toggle('active', role==='staff');
@@ -1414,6 +1462,7 @@ function setRole(role){
     document.querySelectorAll('.topbar-nav button').forEach(b=>b.classList.remove('active'));
     document.getElementById('page-analytics').classList.add('active');
     document.getElementById('nav-analytics').classList.add('active');
+    updateEmergencySyncStatus();
     renderAnalytics();
   } else {
     document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
