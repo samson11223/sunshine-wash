@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>太陽專業清洗 · 管理系統</title>
-<!-- v2026112210 -->
+<!-- v2026112211 -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -865,6 +865,21 @@ async function pushToCloud(key, data) {
       // Push succeeded — update the cloud-confirmed timestamp in localStorage
       // so this device knows what version is now in cloud
       localStorage.setItem('cf_' + key + '_cloud_ts', String(writeTs));
+      // === BACKUP: save daily snapshot for orders and credits ===
+      if(key === 'orders' || key === 'credits') {
+        const today = new Date().toISOString().slice(0,10).replace(/-/g,'');
+        const backupKey = `backup_${key}_${today}`;
+        // Only write backup once per day (check if already backed up today)
+        const lastBackup = localStorage.getItem('cf_last_backup_' + key);
+        if(lastBackup !== today) {
+          fetch(`${WORKER_URL}/data/${backupKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${WORKER_TOKEN}` },
+            body: JSON.stringify({ value: data, _ts: writeTs, backupDate: today })
+          }).then(r => { if(r.ok) localStorage.setItem('cf_last_backup_' + key, today); })
+            .catch(()=>{});
+        }
+      }
     }
   } catch(e) { /* offline */ }
   finally { _pushInFlight[key] = false; }
