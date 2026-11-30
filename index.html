@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>太陽專業清洗 · 管理系統</title>
-<!-- v2026112212 -->
+<!-- v2026112213 -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -252,7 +252,7 @@
       <div class="card-title" style="color:var(--sun-dark);">收銀機 — 開/關店現金登記</div>
       <div id="cash-debug" style="margin-bottom:6px;padding:6px 8px;background:#f5f5f5;border-radius:6px;"></div>
       <div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border);">
-        <div style="font-size:12px;font-weight:700;color:#3A7BD5;margin-bottom:8px;">高士德店</div>
+        <div style="font-size:12px;font-weight:700;color:#3A7BD5;margin-bottom:8px;">俾利喇店</div>
         <div style="display:flex;gap:8px;margin-bottom:8px;">
           <div style="flex:1;">
             <div style="font-size:10px;color:var(--text-muted);margin-bottom:3px;">開店現金</div>
@@ -347,7 +347,7 @@
         <div class="card">
           <div class="card-title">來源店鋪</div>
           <div class="toggle-group" id="store-select">
-            <button class="toggle-btn" onclick="selectToggle(this,'store')" data-value="高士德店">高士德店</button>
+            <button class="toggle-btn" onclick="selectToggle(this,'store')" data-value="俾利喇店">俾利喇店</button>
             <button class="toggle-btn" onclick="selectToggle(this,'store')" data-value="下環店">下環店</button>
             <button class="toggle-btn" onclick="selectToggle(this,'store')" data-value="上門收送">上門收送</button>
           </div>
@@ -619,7 +619,7 @@
       <input type="date" id="search-date" onchange="renderOrders()">
       <select id="search-store" onchange="renderOrders()">
         <option value="">全部店鋪</option>
-        <option>高士德店</option><option>下環店</option><option>上門收送</option>
+        <option>俾利喇店</option><option>下環店</option><option>上門收送</option>
       </select>
     </div>
     <div id="phone-fuzzy-hint"></div>
@@ -674,7 +674,7 @@
       <div style="margin-bottom:10px;">
         <label style="font-size:11px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">充值店舖</label>
         <select id="credit-store" style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px;outline:none;background:var(--surface);">
-          <option value="高士德店">高士德店</option>
+          <option value="俾利喇店">俾利喇店</option>
           <option value="下環店">下環店</option>
         </select>
       </div>
@@ -997,6 +997,7 @@ function applyCloudKey(key, rawCloudVal, applyFn) {
   const unwrapped = unwrapCloudValue(rawCloudVal);
   if(!unwrapped || unwrapped.data === null || unwrapped.data === undefined) return false;
   const cloudTs = unwrapped.ts || 0;
+  const cloudData = unwrapped.data;
   // Read localWriteTs from memory first, then fall back to persisted localStorage value
   const localWriteTs = _localWriteTs[key] || parseInt(localStorage.getItem('cf_' + key + '_local_ts') || '0', 10);
   // Block overwrite if:
@@ -1004,7 +1005,22 @@ function applyCloudKey(key, rawCloudVal, applyFn) {
   // 2. Cloud has no timestamp (old format) AND we wrote very recently (< 60s) → protect against immediate overwrite
   if(cloudTs > 0 && localWriteTs > cloudTs) return false;
   if(cloudTs === 0 && localWriteTs > 0 && (Date.now() - localWriteTs) < 60000) return false;
-  applyFn(unwrapped.data);
+  // === SAFETY: never overwrite real local data with empty/tiny cloud data ===
+  if(key === 'orders' || key === 'members') {
+    const localRaw = localStorage.getItem('cf_' + key);
+    const localData = localRaw ? JSON.parse(localRaw) : [];
+    const localCount = Array.isArray(localData) ? localData.length : 0;
+    const cloudCount = Array.isArray(cloudData) ? cloudData.length : 0;
+    if(localCount >= 5 && cloudCount === 0) {
+      console.warn(`[Safety] Blocked empty cloud overwrite for ${key}: local=${localCount}, cloud=${cloudCount}`);
+      return false;
+    }
+    if(localCount > 10 && cloudCount < localCount * 0.5 && cloudTs < localWriteTs + 3600000) {
+      console.warn(`[Safety] Blocked suspicious cloud overwrite for ${key}: local=${localCount}, cloud=${cloudCount}`);
+      return false;
+    }
+  }
+  applyFn(cloudData);
   return true;
 }
 
@@ -1181,7 +1197,7 @@ function getMacauBizDate(){
 function calcCashClose(store){
   // Close = Open + today's cash received - boss taken
   const prefix = store==='gsd' ? 'gsd' : 'hx';
-  const storeKey = store==='gsd' ? '高士德店' : '下環店';
+  const storeKey = store==='gsd' ? '俾利喇店' : '下環店';
   const openVal = parseFloat(document.getElementById(`cash-${prefix}-open`).value)||0;
   const takenVal = parseFloat(document.getElementById(`cash-${prefix}-taken`).value)||0;
 
@@ -1417,7 +1433,7 @@ function fmt(iso){if(!iso)return'—';const d=new Date(iso);return`${d.getFullYe
 function fmtDT(iso){if(!iso)return'—';const d=new Date(iso);return`${fmt(iso)} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
 function daysSince(iso){return Math.floor((Date.now()-new Date(iso).getTime())/86400000);}
 function isOverdue(o){return o.status==='pending'&&daysSince(o.createdAt)>=7;}
-function storeTag(s){const m={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};const c=m[s]||'#999';return`<span style="background:${c}22;color:${c};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${s}</span>`;}
+function storeTag(s){const m={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};const c=m[s]||'#999';return`<span style="background:${c}22;color:${c};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${s}</span>`;}
 function getMemberLevel(bal){
   if(bal>=5000)return{label:'白金會員',color:'#9B59B6'};
   if(bal>=2000)return{label:'金卡會員',color:'#F5A623'};
@@ -1808,7 +1824,7 @@ function addCredit(){
   const phone=document.getElementById('credit-phone').value.trim()||('無電話-'+Date.now().toString().slice(-6));
   const amount=parseFloat(document.getElementById('credit-amount').value)||0;
   const payMethod=document.getElementById('credit-paymethod').value;
-  const store=document.getElementById('credit-store').value||'高士德店';
+  const store=document.getElementById('credit-store').value||'俾利喇店';
   const note=document.getElementById('credit-note').value.trim();
   if(!name){alert('請輸入客戶姓名');return;}
   if(amount<=0){alert('請輸入充值金額');return;}
@@ -2092,14 +2108,14 @@ function submitOrder(){
 function updateCashClose(store, amount){
   // Just save and recalculate - calcCashClose reads from orders directly
   saveCash();
-  if(store==='高士德店') calcCashClose('gsd');
+  if(store==='俾利喇店') calcCashClose('gsd');
   else if(store==='下環店') calcCashClose('hx');
 }
 
 function reverseCashClose(store, amount){
   // Same - recalculate from orders
   saveCash();
-  if(store==='高士德店') calcCashClose('gsd');
+  if(store==='俾利喇店') calcCashClose('gsd');
   else if(store==='下環店') calcCashClose('hx');
 }
 
@@ -2940,7 +2956,7 @@ function renderDeadlineBanner(){
     return;
   }
 
-  const storeColors={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  const storeColors={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
 
   let html='<div style="margin-bottom:12px;">';
   html+='<div style="font-size:13px;font-weight:700;color:var(--danger);margin-bottom:8px;display:flex;align-items:center;gap:6px;">⏰ 指定交貨提醒 <span style="font-size:11px;font-weight:400;color:var(--text-muted)">（完成交貨後請點選訂單完成）</span></div>';
@@ -2993,7 +3009,7 @@ function renderDashboard(){
   // RULE: Only count orders CREATED today (Macau business date). No cross-day mixing.
   let totalRevToday=0;
   const storePayMap={};
-  const allStores=['高士德店','下環店','上門收送'];
+  const allStores=['俾利喇店','下環店','上門收送'];
   allStores.forEach(s=>{storePayMap[s]={現金:0,收銀機:0,網銀轉賬:0,付款碼:0,充值扣除:0,充值入帳:0,total:0,unpaid:0,orderTotal:0,orderCount:0,orderIds:[]};});
 
   const toMacauBizDate=(dateStr)=>{
@@ -3064,7 +3080,7 @@ function renderDashboard(){
       if(toMacauBizDate(t.date)!==todayStr) return;
       const amt=t.amount||0;
       if(amt<=0) return;
-      const tStore=t.store||'高士德店'; // default to 高士德店 for old records without store
+      const tStore=t.store||'俾利喇店'; // default to 俾利喇店 for old records without store
       if(!storePayMap[tStore]) storePayMap[tStore]={現金:0,收銀機:0,網銀轉賬:0,付款碼:0,充值扣除:0,充值入帳:0,total:0,unpaid:0,orderTotal:0,orderCount:0,orderIds:[]};
       storePayMap[tStore]['充值入帳']=(storePayMap[tStore]['充值入帳']||0)+amt;
       storePayMap[tStore].total+=amt;
@@ -3101,7 +3117,7 @@ function renderDashboard(){
   let summaryHTML='';
   storesToShow.forEach(function(store){
     const s=storePayMap[store];
-    const isGSD=store==='高士德店';
+    const isGSD=store==='俾利喇店';
     const isHX=store==='下環店';
     const _cashOpenRaw=isGSD?cashData.gsdOpen:isHX?cashData.hxOpen:undefined;
     const _cashTakenRaw=isGSD?cashData.gsdTaken:isHX?cashData.hxTaken:undefined;
@@ -3109,7 +3125,7 @@ function renderDashboard(){
     const cashOpen=(_cashOpenRaw!==undefined&&_cashOpenRaw!=='')?parseFloat(_cashOpenRaw):null;
     const cashTaken=(_cashTakenRaw!==undefined&&_cashTakenRaw!=='')?parseFloat(_cashTakenRaw):null;
     const cashClose=(_cashCloseRaw!==undefined&&_cashCloseRaw!=='')?parseFloat(_cashCloseRaw):null;
-    const storeColor={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'}[store]||'#999';
+    const storeColor={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'}[store]||'#999';
 
     summaryHTML+='<div style="background:var(--surface2);border-radius:10px;padding:14px;margin-bottom:12px;border-left:4px solid '+storeColor+';">';
     summaryHTML+='<div style="font-weight:700;font-size:15px;margin-bottom:10px;color:'+storeColor+';">'+store+'</div>';
@@ -3279,7 +3295,7 @@ function orderCardHTML(o){
   const paidAmt=(o.paidAmount!=null)?o.paidAmount:(o.payments||[]).filter(p=>!p.migrated).reduce((s,p)=>s+(p.amount||0),0);
   const balDue=(o.balanceDue!=null)?o.balanceDue:Math.max(0,totalAmt-paidAmt);
   const itemStr=o.items.map(i=>(i.label||i.type||'')+'×'+i.qty).join('、');
-  const storeC={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  const storeC={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
   const sc=storeC[o.store]||'#999';
   const statusBadge=o.status==='done'?'<span style="font-size:11px;background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;">已完成</span>':o.status==='confirmed'?'<span style="font-size:11px;background:var(--info);color:#fff;padding:2px 8px;border-radius:10px;">已確認 待取件</span>':'<span style="font-size:11px;background:var(--sun);color:#fff;padding:2px 8px;border-radius:10px;">待確認</span>';
   const deadlineBadge=o.deadline&&o.status!=='done'?'<span style="font-size:11px;background:#FFF8E7;color:var(--sun-dark);padding:2px 8px;border-radius:10px;border:1px solid var(--sun);">⏰ '+o.deadline.slice(5)+'</span>':'';
@@ -3424,7 +3440,7 @@ function renderOrders(){
 
 // ==================== SHARED DRILLDOWN RENDERER ====================
 function renderDrilldownList(items){
-  var SC={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  var SC={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
   var todayNew=items.filter(function(x){return !x.isOldOrder;});
   var oldRepaid=items.filter(function(x){return x.isOldOrder;});
   var html='';
@@ -3467,7 +3483,7 @@ function renderDrilldownList(items){
 }
 
 function drilldownFilterStore(store){
-  var SC={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  var SC={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
   document.querySelectorAll('.dd-tab').forEach(function(btn){
     var ds=btn.dataset.store;
     var active=(ds===store)||(store==='all'&&ds==='all');
@@ -3482,13 +3498,13 @@ function drilldownFilterStore(store){
 
 function renderOrderDrilldownHTML(title,subtitle,ordersWithPayInfo,showTabs){
   window._drilldownOrders=ordersWithPayInfo;
-  var SC={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  var SC={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
   var html='<div style="font-size:15px;font-weight:700;margin-bottom:3px;">'+title+'</div>';
   if(subtitle)html+='<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">'+subtitle+'</div>';
   if(showTabs){
     html+='<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">';
     html+='<button class="dd-tab" data-store="all" onclick="drilldownFilterStore(\'all\')" style="padding:5px 12px;border-radius:20px;border:1.5px solid var(--sun-dark);background:var(--sun-dark);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">全部</button>';
-    ['高士德店','下環店','上門收送'].forEach(function(s){
+    ['俾利喇店','下環店','上門收送'].forEach(function(s){
       var c=SC[s];
       html+='<button class="dd-tab" data-store="'+s+'" onclick="drilldownFilterStore(\''+s+'\');" style="padding:5px 12px;border-radius:20px;border:1.5px solid '+c+';background:transparent;color:'+c+';font-size:12px;font-weight:600;cursor:pointer;">'+s+'</button>';
     });
@@ -3520,7 +3536,7 @@ function showTodayStoreDrilldown(store){
       (c.transactions||[]).forEach(function(t){
         if(t.type!=='topup') return;
         if(toMBD(t.date)!==todayStr) return;
-        var tStore=t.store||'高士德店';
+        var tStore=t.store||'俾利喇店';
         if(store!=='all'&&tStore!==store) return;
         var amt=t.amount||0;
         if(amt<=0) return;
@@ -3636,8 +3652,8 @@ function renderAnalytics(){
   const daysInMonth=new Date(selY,selM,0).getDate();
   const monthOrders=orders.filter(o=>o.createdAt&&o.createdAt.startsWith(selMonth));
 
-  const allStores=['高士德店','下環店','上門收送'];
-  const storeColors={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  const allStores=['俾利喇店','下環店','上門收送'];
+  const storeColors={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
 
   const storeMap={};
   allStores.forEach(s=>{storeMap[s]={count:0,revenue:0};});
@@ -3790,7 +3806,7 @@ function showDailyDrilldown(date){
     return biz.toISOString().slice(0,10);
   };
   const dayOrders=(window._analyticsMonthOrders||[]).filter(function(o){return toMacauDay(o.createdAt)===date;});
-  const storeColors={'高士德店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
+  const storeColors={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
   const byStore={};
   dayOrders.forEach(function(o){const s=o.store||'其他';if(!byStore[s])byStore[s]=[];byStore[s].push(o);});
 
