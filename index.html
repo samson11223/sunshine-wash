@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>太陽專業清洗 · 管理系統</title>
-<!-- v2026112211 -->
+<!-- v2026112212 -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -1404,9 +1404,14 @@ function syncShoeToItems(){
 }
 
 // ==================== UTILS ====================
+let _genIdCounter=0;
 function genId(){
   const d=new Date(),p=n=>String(n).padStart(2,'0');
-  return `SUN${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}${Math.floor(Math.random()*9000+1000)}`;
+  // Use counter + random to guarantee uniqueness even when called many times in same ms
+  _genIdCounter=(_genIdCounter+1)%100;
+  const rand=Math.floor(Math.random()*900+100);
+  const suffix=String(_genIdCounter).padStart(2,'0')+rand;
+  return `SUN${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}${suffix}`;
 }
 function fmt(iso){if(!iso)return'—';const d=new Date(iso);return`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;}
 function fmtDT(iso){if(!iso)return'—';const d=new Date(iso);return`${fmt(iso)} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
