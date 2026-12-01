@@ -583,6 +583,20 @@
 
           <div class="field"><label>備註</label><textarea id="order-note" placeholder="特別要求、物件狀況、品牌名稱等..."></textarea></div>
 
+          <!-- 跟單提醒天數 -->
+          <div style="background:#F0F4FF;border:1.5px solid #3A7BD5;border-radius:10px;padding:12px;margin-bottom:4px;">
+            <div style="font-size:13px;font-weight:700;color:#3A7BD5;margin-bottom:8px;">🔔 跟單提醒 — 未完成幾天後提醒跟進？</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <label style="display:flex;align-items:center;gap:5px;padding:6px 14px;border-radius:20px;border:1.5px solid #3A7BD5;background:#3A7BD5;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">
+                <input type="radio" name="followup-days" value="7" checked style="display:none;">7天（預設）</label>
+              <label style="display:flex;align-items:center;gap:5px;padding:6px 14px;border-radius:20px;border:1.5px solid var(--border);background:transparent;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;" id="lbl-followup-14">
+                <input type="radio" name="followup-days" value="14" style="display:none;">14天</label>
+              <label style="display:flex;align-items:center;gap:5px;padding:6px 14px;border-radius:20px;border:1.5px solid var(--border);background:transparent;color:var(--text-muted);font-size:13px;font-weight:600;cursor:pointer;" id="lbl-followup-30">
+                <input type="radio" name="followup-days" value="30" style="display:none;">1個月</label>
+            </div>
+            <div style="font-size:11px;color:#3A7BD5;margin-top:6px;">訂單超過設定天數未完成，會自動出現在跟單列表</div>
+          </div>
+
           <!-- 指定交貨日期 -->
           <div style="background:#FFF8E7;border:1.5px solid var(--sun);border-radius:10px;padding:12px;margin-bottom:4px;">
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
@@ -2066,6 +2080,7 @@ function submitOrder(){
   const deadlineNote=hasDeadline?document.getElementById('order-deadline-note').value.trim():'';
   const topUp=document.getElementById('top-up-member').checked;
   const deductUsed=parseFloat(document.getElementById('deduct-amount').value)||0;
+  const followUpDaysPick=getFollowUpDaysPick();
 
   if(!selectedStore){alert('請選擇來源店鋪');return;}
   if(!name){alert('請輸入客戶姓名');return;}
@@ -2088,7 +2103,7 @@ function submitOrder(){
       const suppMethod=_creditSuppMethod||'現金';
       creditAccount.transactions.push({id:'TX'+Date.now(),type:'use',amount:bal,date:new Date().toISOString(),note:'訂單扣除（補款 MOP '+supplement+'，方式：'+suppMethod+'）',addedBy:currentRole});
       saveCredits(credits);
-      const order={id:genId(),store:selectedStore,contact:selectedContact,custName:name,custPhone:phone,items:selectedItems.map(function(i){return Object.assign({},i);}),totalAmount,paidAmount:totalAmount,balanceDue:0,payMethod:'充值扣除+補款',note,topUp,deductUsed,deadline,deadlineNote,status:'pending',payStatus:'paid',creditAccountId:_selectedCreditAccountId,creditDeducted:bal,payments:[{amount:supplement,method:suppMethod+'（補款）',date:new Date().toISOString()}],createdAt:new Date().toISOString(),completedAt:null,amount:totalAmount};
+      const order={id:genId(),store:selectedStore,contact:selectedContact,custName:name,custPhone:phone,items:selectedItems.map(function(i){return Object.assign({},i);}),totalAmount,paidAmount:totalAmount,balanceDue:0,payMethod:'充值扣除+補款',note,topUp,deductUsed,deadline,deadlineNote,followUpDays:followUpDaysPick===7?undefined:followUpDaysPick,status:'pending',payStatus:'paid',creditAccountId:_selectedCreditAccountId,creditDeducted:bal,payments:[{amount:supplement,method:suppMethod+'（補款）',date:new Date().toISOString()}],createdAt:new Date().toISOString(),completedAt:null,amount:totalAmount};
       orders.unshift(order);saveOrders(orders);
       updateMemberRecord(phone,name,supplement,order.id,topUp,deductUsed);
       resetNewOrderForm();hideCreditPayOption();openOrderModal(order.id);
@@ -2096,7 +2111,7 @@ function submitOrder(){
     } else {
       creditAccount.transactions.push({id:'TX'+Date.now(),type:'use',amount:totalAmount,date:new Date().toISOString(),note:'訂單充值扣除',addedBy:currentRole});
       saveCredits(credits);
-      const order={id:genId(),store:selectedStore,contact:selectedContact,custName:name,custPhone:phone,items:selectedItems.map(function(i){return Object.assign({},i);}),totalAmount,paidAmount:totalAmount,balanceDue:0,payMethod:'充值扣除',note,topUp,deductUsed,deadline,deadlineNote,status:'pending',payStatus:'paid',creditAccountId:_selectedCreditAccountId,creditDeducted:totalAmount,payments:[],createdAt:new Date().toISOString(),completedAt:null,amount:totalAmount};
+      const order={id:genId(),store:selectedStore,contact:selectedContact,custName:name,custPhone:phone,items:selectedItems.map(function(i){return Object.assign({},i);}),totalAmount,paidAmount:totalAmount,balanceDue:0,payMethod:'充值扣除',note,topUp,deductUsed,deadline,deadlineNote,followUpDays:followUpDaysPick===7?undefined:followUpDaysPick,status:'pending',payStatus:'paid',creditAccountId:_selectedCreditAccountId,creditDeducted:totalAmount,payments:[],createdAt:new Date().toISOString(),completedAt:null,amount:totalAmount};
       orders.unshift(order);saveOrders(orders);
       updateMemberRecord(phone,name,0,order.id,topUp,deductUsed);
       resetNewOrderForm();hideCreditPayOption();openOrderModal(order.id);
@@ -2120,6 +2135,7 @@ function submitOrder(){
     balanceDue,
     payMethod:selectedPayMethod,
     note,topUp,deductUsed,deadline,deadlineNote,
+    followUpDays:followUpDaysPick===7?undefined:followUpDaysPick,
     status:'pending',
     payStatus: balanceDue>0 ? 'partial' : 'paid',
     payments: isNoPayNow ? [] : [{amount:actualPaid,method:selectedPayMethod,date:new Date().toISOString()}],
@@ -2184,6 +2200,32 @@ function updateMemberRecord(phone,name,amount,orderId,topUp,deductUsed){
   saveMembers(members);
 }
 
+function initFollowUpDaysPicker(){
+  document.querySelectorAll('input[name="followup-days"]').forEach(radio=>{
+    radio.addEventListener('change',()=>{
+      document.querySelectorAll('input[name="followup-days"]').forEach(r=>{
+        const lbl=r.parentElement;
+        const sel=r.checked;
+        lbl.style.background=sel?'#3A7BD5':'transparent';
+        lbl.style.color=sel?'#fff':'var(--text-muted)';
+        lbl.style.borderColor=sel?'#3A7BD5':'var(--border)';
+      });
+    });
+  });
+}
+function getFollowUpDaysPick(){
+  const r=document.querySelector('input[name="followup-days"]:checked');
+  return r?parseInt(r.value):7;
+}
+function resetFollowUpDaysPicker(){
+  document.querySelectorAll('input[name="followup-days"]').forEach(r=>{
+    r.checked=(r.value==='7');
+    const lbl=r.parentElement;
+    lbl.style.background=r.checked?'#3A7BD5':'transparent';
+    lbl.style.color=r.checked?'#fff':'var(--text-muted)';
+    lbl.style.borderColor=r.checked?'#3A7BD5':'var(--border)';
+  });
+}
 function toggleDeadline(){
   const has=document.getElementById('has-deadline').checked;
   document.getElementById('deadline-section').style.display=has?'block':'none';
@@ -2205,6 +2247,7 @@ function resetNewOrderForm(){
   document.getElementById('order-amount').value='';
   document.getElementById('pay-now-amount').value='';
   document.getElementById('order-note').value='';
+  resetFollowUpDaysPicker();
   document.getElementById('has-deadline').checked=false;
   document.getElementById('deadline-section').style.display='none';
   document.getElementById('order-deadline').value='';
@@ -4005,6 +4048,7 @@ document.getElementById('cust-phone')?.addEventListener('input',function(){
 });
 
 document.addEventListener('DOMContentLoaded', function(){
+  initFollowUpDaysPicker();
   loadCashUI();
   renderDashboard(); // render immediately from localStorage
   renderOrders();    // render orders page from localStorage
