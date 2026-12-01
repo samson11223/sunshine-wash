@@ -112,7 +112,8 @@
   .search-bar{display:flex;gap:9px;margin-bottom:18px;flex-wrap:wrap;}
   .search-bar input,.search-bar select{padding:9px 13px;border:1.5px solid var(--border);border-radius:8px;font-family:inherit;font-size:14px;outline:none;background:var(--surface);transition:border-color 0.15s;}
   .search-bar input:focus,.search-bar select:focus{border-color:var(--sun);}
-  .search-bar input{flex:1;min-width:160px;}
+  .search-bar input[type="text"]{flex:1;min-width:160px;}
+  .search-bar input[type="date"]{flex:0 0 auto;min-width:130px;}
 
   /* STATS */
   .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:11px;margin-bottom:18px;}
@@ -616,10 +617,11 @@
     <div class="section-header"><div class="section-title">訂單管理</div></div>
     <div class="search-bar">
       <input type="text" id="search-input" placeholder="搜索電話、姓名、訂單號..." oninput="renderOrders()">
-      <input type="date" id="search-date" onchange="renderOrders()">
+      <input type="date" id="search-date-from" onchange="renderOrders()" placeholder="開始日期" title="開始日期">
+      <input type="date" id="search-date-to" onchange="renderOrders()" placeholder="結束日期" title="結束日期">
       <select id="search-store" onchange="renderOrders()">
         <option value="">全部店鋪</option>
-        <option>俾利喇店</option><option>下環店</option><option>上門收送</option>
+        <option value="俾利喇店">俾利喇店</option><option value="下環店">下環店</option><option value="上門收送">上門收送</option>
       </select>
     </div>
     <div id="phone-fuzzy-hint"></div>
@@ -3346,7 +3348,8 @@ function phoneSimilarity(a, b){
 
 function renderOrders(){
   const q=(document.getElementById('search-input')?.value||'').trim();
-  const dateFilter=document.getElementById('search-date')?.value||'';
+  const dateFrom=document.getElementById('search-date-from')?.value||'';
+  const dateTo=document.getElementById('search-date-to')?.value||'';
   const storeFilter=document.getElementById('search-store')?.value||'';
 
   // --- Fuzzy phone hint ---
@@ -3354,10 +3357,16 @@ function renderOrders(){
   const isPhoneQuery=/^\d{4,}$/.test(q);
   if(phoneHintEl) phoneHintEl.innerHTML='';
 
+  // Normalize legacy store name for filtering
+  const normalizeStore=(s)=>(s==='高士德店'?'俾利喇店':s||'');
+
   // Filter orders
   const filterOrder=(o)=>{
-    if(storeFilter&&(o.store||'')!==storeFilter) return false;
-    if(dateFilter&&!o.createdAt.startsWith(dateFilter)) return false;
+    const oStore=normalizeStore(o.store);
+    if(storeFilter&&oStore!==storeFilter) return false;
+    const oDate=(o.createdAt||'').slice(0,10);
+    if(dateFrom&&oDate<dateFrom) return false;
+    if(dateTo&&oDate>dateTo) return false;
     if(!q) return true;
     const ql=q.toLowerCase();
     return o.custPhone.includes(q)||o.custName.toLowerCase().includes(ql)||o.id.toLowerCase().includes(ql)||(o.items||[]).some(i=>(i.label||'').toLowerCase().includes(ql));
@@ -3424,11 +3433,12 @@ function renderOrders(){
   // Order count summary bar
   const countBar=document.getElementById('order-count-bar');
   if(countBar){
-    const hasFilter=q||dateFilter||storeFilter;
+    const hasFilter=q||dateFrom||dateTo||storeFilter;
     if(hasFilter){
       const storeName=storeFilter||'全部店鋪';
+      const dateLabel=(dateFrom||dateTo)?(` ${dateFrom||'…'} ~ ${dateTo||'…'}`): '';
       countBar.style.display='block';
-      countBar.innerHTML=`📊 <b style="color:var(--text);">${storeName}</b> 篩選結果：<b style="color:var(--sun);font-size:15px;">${all.length}</b> 張訂單（待取件 ${pendingAndConfirmed.length}　未付清 ${unpaid.length}　已完成 ${done.length}）`;
+      countBar.innerHTML=`📊 <b style="color:var(--text);">${storeName}${dateLabel}</b> 篩選結果：<b style="color:var(--sun);font-size:15px;">${all.length}</b> 張訂單（待取件 ${pendingAndConfirmed.length}　未付清 ${unpaid.length}　已完成 ${done.length}）`;
     } else {
       countBar.style.display='none';
     }
