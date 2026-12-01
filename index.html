@@ -102,6 +102,8 @@
   .order-card{background:var(--surface);border:1.5px solid var(--border);border-radius:10px;padding:15px;cursor:pointer;transition:all 0.15s;position:relative;}
   .order-card:hover{border-color:var(--sun);box-shadow:var(--shadow);}
   .order-card.overdue{border-left:4px solid var(--danger);}
+  .order-card.urgent-red{background:#FFF5F5!important;border-left:4px solid #E05252!important;animation:urgentPulse 2s ease-in-out infinite;}
+  @keyframes urgentPulse{0%,100%{box-shadow:0 0 0 0 rgba(224,82,82,0);}50%{box-shadow:0 0 0 4px rgba(224,82,82,0.25);}}
   .order-card-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:7px;}
   .order-customer{font-weight:600;font-size:15px;margin-bottom:3px;}
   .order-items{font-size:13px;color:var(--text-muted);}
@@ -298,6 +300,17 @@
       </div>
 
       <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">* 閉店現金 = 開店現金 + 今日收現金 − 老闆取走。正常不會出現負數。</div>
+    </div>
+    <!-- URGENT RED BANNER -->
+    <div id="urgent-banner" style="display:none;background:#FFF0F0;border:2px solid #E05252;border-radius:14px;padding:14px 16px;margin-bottom:4px;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        <span style="font-size:22px;animation:urgentPulse 2s ease-in-out infinite;">🚨</span>
+        <div>
+          <div style="font-weight:800;font-size:15px;color:#C0392B;">嚴重逾期訂單</div>
+          <div style="font-size:12px;color:#E05252;margin-top:2px;"><span id="urgent-count"></span> 張訂單已超過原定限期 + 7 天，請立即跟進！</div>
+        </div>
+      </div>
+      <div id="urgent-list" class="orders-list"></div>
     </div>
     <div id="overdue-notice" class="notice notice-danger" style="display:none">
       ⚠️ <div><strong>超期訂單提醒：</strong><span id="overdue-count"></span> 張訂單等待超過 7 天，請盡快跟進！</div>
@@ -1456,10 +1469,15 @@ function daysSince(iso){return Math.floor((Date.now()-new Date(iso).getTime())/8
 function getFollowUpDays(o){return o.followUpDays||7;}
 function needsAutoFollowUp(o){
   if(o.status==='done') return false;
-  if(o.followUp) return false; // already manually marked
+  if(o.followUp) return false;
   return daysSince(o.createdAt)>=getFollowUpDays(o);
 }
-function isOverdue(o){return needsAutoFollowUp(o)||( o.followUp&&o.status!=='done');}
+// 超過跟單天數 + 7天 = 緊急紅色警告
+function isUrgentRed(o){
+  if(o.status==='done') return false;
+  return daysSince(o.createdAt)>=(getFollowUpDays(o)+7);
+}
+function isOverdue(o){return needsAutoFollowUp(o)||(o.followUp&&o.status!=='done');}
 function storeTag(s){const m={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};const c=m[s]||'#999';return`<span style="background:${c}22;color:${c};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${s}</span>`;}
 function getMemberLevel(bal){
   if(bal>=5000)return{label:'白金會員',color:'#9B59B6'};
@@ -3269,6 +3287,21 @@ function renderDashboard(){
   document.getElementById('stat-overdue').textContent=overdue.length;
   document.getElementById('stat-overdue').style.color=overdue.length>0?'var(--danger)':'var(--sun-dark)';
 
+  // Urgent red orders banner
+  const urgentOrders=orders.filter(o=>isUrgentRed(o));
+  const urgentBanner=document.getElementById('urgent-banner');
+  if(urgentBanner){
+    if(urgentOrders.length>0){
+      urgentBanner.style.display='block';
+      document.getElementById('urgent-count').textContent=urgentOrders.length;
+      // Sort oldest first so most critical is at top
+      const sortedUrgent=[...urgentOrders].sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+      document.getElementById('urgent-list').innerHTML=sortedUrgent.map(o=>orderCardHTML(o)).join('');
+    } else {
+      urgentBanner.style.display='none';
+    }
+  }
+
   const notice=document.getElementById('overdue-notice');
   if(overdue.length>0){notice.style.display='flex';document.getElementById('overdue-count').textContent=overdue.length;}
   else notice.style.display='none';
@@ -3391,6 +3424,7 @@ function saveFollowUpNote(orderId){
 // ==================== ORDER CARD HTML ====================
 function orderCardHTML(o){
   const overdue=isOverdue(o);
+  const urgent=isUrgentRed(o);
   const totalAmt=o.totalAmount||o.amount||0;
   const paidAmt=(o.paidAmount!=null)?o.paidAmount:(o.payments||[]).filter(p=>!p.migrated).reduce((s,p)=>s+(p.amount||0),0);
   const balDue=(o.balanceDue!=null)?o.balanceDue:Math.max(0,totalAmt-paidAmt);
@@ -3399,10 +3433,12 @@ function orderCardHTML(o){
   const sc=storeC[o.store]||'#999';
   const statusBadge=o.status==='done'?'<span style="font-size:11px;background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;">已完成</span>':o.status==='confirmed'?'<span style="font-size:11px;background:var(--info);color:#fff;padding:2px 8px;border-radius:10px;">已確認 待取件</span>':'<span style="font-size:11px;background:var(--sun);color:#fff;padding:2px 8px;border-radius:10px;">待確認</span>';
   const deadlineBadge=o.deadline&&o.status!=='done'?'<span style="font-size:11px;background:#FFF8E7;color:var(--sun-dark);padding:2px 8px;border-radius:10px;border:1px solid var(--sun);">⏰ '+o.deadline.slice(5)+'</span>':'';
-  const followBadge=o.followUp?'<span style="font-size:11px;background:#FFF0E0;color:#E07800;padding:2px 8px;border-radius:10px;border:1px solid #F5A623;">🔔 跟單</span>':'';
-  const followBtn=o.status!=='done'?`<button onclick="toggleFollowUp('${o.id}',event)" style="margin-left:auto;padding:3px 9px;border-radius:10px;border:1px solid ${o.followUp?'#F5A623':'var(--border)'};background:${o.followUp?'#FFF0E0':'transparent'};color:${o.followUp?'#E07800':'var(--text-muted)'};font-size:11px;font-weight:600;cursor:pointer;">${o.followUp?'🔔 已標記':'🔔 跟單'}</button>`:'';
-  const followNoteBar=o.followUp&&o.followUpNote?`<div style="margin-top:6px;padding:5px 10px;background:#FFF8F0;border-left:3px solid #F5A623;border-radius:0 6px 6px 0;font-size:12px;color:#8B5000;display:flex;align-items:center;gap:6px;"><span style="font-size:10px;background:#F5A623;color:#fff;padding:2px 7px;border-radius:10px;font-weight:700;white-space:nowrap;">${o.followUpNote}</span></div>`:'';
-  return `<div class="order-card${overdue?' overdue':''}${o.followUp?' follow-up':''}" onclick="openOrderModal('${o.id}')" style="${o.followUp?'border-left:4px solid #F5A623;':''}">
+  const urgentBadge=urgent?'<span style="font-size:11px;background:#E05252;color:#fff;padding:2px 8px;border-radius:10px;font-weight:700;">🚨 嚴重逾期</span>':'';
+  const followBadge=o.followUp&&!urgent?'<span style="font-size:11px;background:#FFF0E0;color:#E07800;padding:2px 8px;border-radius:10px;border:1px solid #F5A623;">🔔 跟單</span>':'';
+  const followBtn=o.status!=='done'?`<button onclick="toggleFollowUp('${o.id}',event)" style="margin-left:auto;padding:3px 9px;border-radius:10px;border:1px solid ${urgent?'#E05252':o.followUp?'#F5A623':'var(--border)'};background:${urgent?'#E05252':o.followUp?'#FFF0E0':'transparent'};color:${urgent?'#fff':o.followUp?'#E07800':'var(--text-muted)'};font-size:11px;font-weight:600;cursor:pointer;">${o.followUp?'🔔 已標記':'🔔 跟單'}</button>`:'';
+  const followNoteBar=o.followUp&&o.followUpNote?`<div style="margin-top:6px;padding:5px 10px;background:${urgent?'#FEF0F0':'#FFF8F0'};border-left:3px solid ${urgent?'#E05252':'#F5A623'};border-radius:0 6px 6px 0;font-size:12px;color:${urgent?'#8B0000':'#8B5000'};display:flex;align-items:center;gap:6px;"><span style="font-size:10px;background:${urgent?'#E05252':'#F5A623'};color:#fff;padding:2px 7px;border-radius:10px;font-weight:700;white-space:nowrap;">${o.followUpNote}</span></div>`:'';
+  const cardBorder=urgent?'border-left:4px solid #E05252;background:#FFF5F5;':o.followUp?'border-left:4px solid #F5A623;':'';
+  return `<div class="order-card${overdue?' overdue':''}${urgent?' urgent-red':''}${o.followUp?' follow-up':''}" onclick="openOrderModal('${o.id}')" style="${cardBorder}">
     <div class="order-card-top">
       <div>
         <span style="font-weight:700;font-size:15px;">${o.custName}</span>
@@ -3413,7 +3449,7 @@ function orderCardHTML(o){
     <div style="font-size:12px;color:var(--text-muted);margin-bottom:7px;">${itemStr}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
       <span style="font-size:11px;font-weight:700;color:${sc};background:${sc}18;padding:2px 8px;border-radius:10px;">${o.store}</span>
-      ${statusBadge}${deadlineBadge}${followBadge}
+      ${statusBadge}${deadlineBadge}${urgentBadge}${followBadge}
       <span style="font-size:11px;color:var(--text-muted);">${o.id.slice(-6)}</span>
       <span style="font-size:11px;color:var(--text-muted);">${fmt(o.createdAt)}</span>
       ${followBtn}
@@ -3540,32 +3576,36 @@ function renderOrders(){
   const followupEl=document.getElementById('followup-orders-list');
   const followupTabBtn=document.getElementById('tab-btn-followup');
   if(followupEl){
-    // Auto-overdue (not manually marked, but past threshold)
-    const autoOverdue=orders.filter(o=>needsAutoFollowUp(o));
-    // Manually marked
-    const manualFollow=orders.filter(o=>o.followUp&&o.status!=='done');
-    // Split manual by tag
+    // Urgent red = past followUpDays+7
+    const urgentOrders=orders.filter(o=>isUrgentRed(o)).sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+    // Auto-overdue (past followUpDays but not yet urgent)
+    const autoOverdue=orders.filter(o=>needsAutoFollowUp(o)&&!isUrgentRed(o));
+    // Manually marked (not urgent)
+    const manualFollow=orders.filter(o=>o.followUp&&o.status!=='done'&&!isUrgentRed(o));
     const notified=manualFollow.filter(o=>o.followUpNote==='已通知客，未取');
     const incomplete=manualFollow.filter(o=>o.followUpNote==='未完成'||o.followUpNote==='催單');
     const otherFollow=manualFollow.filter(o=>!o.followUpNote||(!['已通知客，未取','未完成','催單'].includes(o.followUpNote)));
-    const totalCount=autoOverdue.length+manualFollow.length;
+    const totalCount=urgentOrders.length+autoOverdue.length+manualFollow.length;
 
-    function groupHTML(title, color, items){
+    function groupHTML(title, color, items, bgOverride){
       if(!items.length) return '';
+      const bg=bgOverride||color+'18';
       return `<div style="margin-bottom:14px;">
-        <div style="font-size:11px;font-weight:700;color:${color};background:${color}18;padding:4px 12px;border-radius:20px;display:inline-block;margin-bottom:8px;">${title}（${items.length}張）</div>
+        <div style="font-size:11px;font-weight:700;color:${color};background:${bg};padding:4px 12px;border-radius:20px;display:inline-block;margin-bottom:8px;">${title}（${items.length}張）</div>
         ${items.map(o=>orderCardHTML(o)).join('')}
       </div>`;
     }
 
     if(totalCount>0){
       let html='';
-      html+=groupHTML('⚠️ 自動提醒 — 超過跟進期限','#E05252',autoOverdue);
+      html+=groupHTML('🚨 嚴重逾期 — 立即跟進！','#E05252',urgentOrders,'#E0525230');
+      html+=groupHTML('⚠️ 自動提醒 — 超過跟進期限','#E07800',autoOverdue);
       html+=groupHTML('📞 已通知客，未取','#9B5EBF',notified);
-      html+=groupHTML('🔧 未完成 / 催單','#E07800',incomplete);
-      html+=groupHTML('🔔 其他跟單','#3A7BD5',otherFollow);
+      html+=groupHTML('🔧 未完成 / 催單','#3A7BD5',incomplete);
+      html+=groupHTML('🔔 其他跟單','#7A7468',otherFollow);
       followupEl.innerHTML=html;
-      if(followupTabBtn) followupTabBtn.innerHTML='🔔 跟單 <span style="background:#E07800;color:#fff;font-size:10px;border-radius:8px;padding:1px 6px;margin-left:2px;">'+totalCount+'</span>';
+      const urgentLabel=urgentOrders.length?` <span style="background:#E05252;color:#fff;font-size:10px;border-radius:8px;padding:1px 6px;margin-left:2px;">🚨${urgentOrders.length}</span>`:'';
+      if(followupTabBtn) followupTabBtn.innerHTML='🔔 跟單'+urgentLabel+(urgentOrders.length?'':` <span style="background:#E07800;color:#fff;font-size:10px;border-radius:8px;padding:1px 6px;margin-left:2px;">${totalCount}</span>`);
     } else {
       followupEl.innerHTML='<div class="empty-state"><div class="icon">🔔</div>沒有需要跟進的訂單</div>';
       if(followupTabBtn) followupTabBtn.innerHTML='🔔 跟單';
