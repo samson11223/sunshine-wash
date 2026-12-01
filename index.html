@@ -717,6 +717,7 @@
       <div class="card-title" style="color:var(--danger);">🚨 緊急數據同步</div>
       <div id="emergency-sync-status" style="font-size:14px;margin-bottom:10px;color:var(--text-muted);">本機訂單數量載入中...</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm" style="background:#9B5EBF;color:#fff;" onclick="emergencyPushCreditsOnly()" id="btn-push-credits">💳 只上傳充值記錄（安全）</button>
         <button class="btn btn-danger btn-sm" onclick="emergencyPushAll()" id="btn-emergency-push">📤 強制上傳本機所有數據到雲端</button>
         <button class="btn btn-sm" style="background:var(--info);color:#fff;" onclick="checkCloudOrders()" id="btn-check-cloud">☁ 查看雲端有多少訂單</button>
       </div>
@@ -1491,6 +1492,22 @@ async function checkCloudOrders(){
     res.style.color='var(--info)';
     res.textContent=`☁ 雲端：${cloudOrders.length} 張訂單，${cloudMembers.length} 個會員，${cloudCredits.length} 個充值帳戶`;
   }catch(e){res.style.color='var(--danger)';res.textContent='查詢失敗：'+e.message;}
+}
+async function emergencyPushCreditsOnly(){
+  const credits=loadCredits();
+  if(!confirm(`只上傳充值記錄到雲端（訂單和會員數據不受影響）\n充值帳戶：${credits.length} 個\n確定嗎？`)) return;
+  const res=document.getElementById('emergency-sync-result');
+  const btn=document.getElementById('btn-push-credits');
+  btn.disabled=true; res.style.color=''; res.textContent='正在上傳充值記錄...';
+  try{
+    const ts=Date.now();
+    _localWriteTs[CREDITS_KEY]=ts;
+    localStorage.setItem('cf_credits_local_ts',String(ts));
+    await pushToCloud(CREDITS_KEY, credits);
+    res.style.color='green';
+    res.textContent=`✅ 充值記錄上傳成功！${credits.length} 個充值帳戶已同步到雲端（訂單和會員數據未改動）`;
+  }catch(e){res.style.color='var(--danger)';res.textContent='上傳失敗：'+e.message;}
+  finally{btn.disabled=false;}
 }
 async function emergencyPushAll(){
   const credits=loadCredits();
