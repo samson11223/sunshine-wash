@@ -1472,9 +1472,10 @@ function needsAutoFollowUp(o){
   if(o.followUp) return false;
   return daysSince(o.createdAt)>=getFollowUpDays(o);
 }
-// 超過跟單天數 + 7天 = 緊急紅色警告
+// 超過跟單天數 + 7天 = 緊急紅色警告（只針對 pending 未完成，不含已確認待取件）
 function isUrgentRed(o){
   if(o.status==='done') return false;
+  if(o.status==='confirmed') return false; // 已確認待取件，不算逾期
   return daysSince(o.createdAt)>=(getFollowUpDays(o)+7);
 }
 function isOverdue(o){return needsAutoFollowUp(o)||(o.followUp&&o.status!=='done');}
