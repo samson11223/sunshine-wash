@@ -3441,7 +3441,8 @@ function orderCardHTML(o){
   const balDue=(o.balanceDue!=null)?o.balanceDue:Math.max(0,totalAmt-paidAmt);
   const itemStr=o.items.map(i=>(i.label||i.type||'')+'×'+i.qty).join('、');
   const storeC={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};
-  const sc=storeC[o.store]||'#999';
+  const displayStore=(o.store==='高士德店'?'俾利喇店':o.store)||'其他';
+  const sc=storeC[displayStore]||'#999';
   const statusBadge=o.status==='done'?'<span style="font-size:11px;background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;">已完成</span>':o.status==='confirmed'?'<span style="font-size:11px;background:var(--info);color:#fff;padding:2px 8px;border-radius:10px;">已確認 待取件</span>':'<span style="font-size:11px;background:var(--sun);color:#fff;padding:2px 8px;border-radius:10px;">待確認</span>';
   const deadlineBadge=o.deadline&&o.status!=='done'?'<span style="font-size:11px;background:#FFF8E7;color:var(--sun-dark);padding:2px 8px;border-radius:10px;border:1px solid var(--sun);">⏰ '+o.deadline.slice(5)+'</span>':'';
   const urgentBadge=urgent?'<span style="font-size:11px;background:#E05252;color:#fff;padding:2px 8px;border-radius:10px;font-weight:700;">🚨 嚴重逾期</span>':'';
@@ -3459,7 +3460,7 @@ function orderCardHTML(o){
     </div>
     <div style="font-size:12px;color:var(--text-muted);margin-bottom:7px;">${itemStr}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-      <span style="font-size:11px;font-weight:700;color:${sc};background:${sc}18;padding:2px 8px;border-radius:10px;">${o.store}</span>
+      <span style="font-size:11px;font-weight:700;color:${sc};background:${sc}18;padding:2px 8px;border-radius:10px;">${displayStore}</span>
       ${statusBadge}${deadlineBadge}${urgentBadge}${followBadge}
       <span style="font-size:11px;color:var(--text-muted);">${o.id.slice(-6)}</span>
       <span style="font-size:11px;color:var(--text-muted);">${fmt(o.createdAt)}</span>
