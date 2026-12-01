@@ -3289,19 +3289,21 @@ function renderDashboard(){
   document.getElementById('stat-overdue').style.color=overdue.length>0?'var(--danger)':'var(--sun-dark)';
 
   // Urgent red orders banner
-  const urgentOrders=orders.filter(o=>isUrgentRed(o));
-  const urgentBanner=document.getElementById('urgent-banner');
-  if(urgentBanner){
-    if(urgentOrders.length>0){
-      urgentBanner.style.display='block';
-      document.getElementById('urgent-count').textContent=urgentOrders.length;
-      // Sort oldest first so most critical is at top
-      const sortedUrgent=[...urgentOrders].sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
-      document.getElementById('urgent-list').innerHTML=sortedUrgent.map(o=>orderCardHTML(o)).join('');
-    } else {
-      urgentBanner.style.display='none';
+  try{
+    const urgentOrders=orders.filter(o=>isUrgentRed(o));
+    const urgentBanner=document.getElementById('urgent-banner');
+    if(urgentBanner){
+      if(urgentOrders.length>0){
+        urgentBanner.style.display='block';
+        document.getElementById('urgent-count').textContent=urgentOrders.length;
+        // Sort oldest first so most critical is at top
+        const sortedUrgent=[...urgentOrders].sort((a,b)=>new Date(a.createdAt)-new Date(b.createdAt));
+        document.getElementById('urgent-list').innerHTML=sortedUrgent.map(o=>orderCardHTML(o)).join('');
+      } else {
+        urgentBanner.style.display='none';
+      }
     }
-  }
+  }catch(e){console.error('urgentBanner error:',e);}
 
   const notice=document.getElementById('overdue-notice');
   if(overdue.length>0){notice.style.display='flex';document.getElementById('overdue-count').textContent=overdue.length;}
