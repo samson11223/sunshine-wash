@@ -616,7 +616,8 @@
   <div id="page-orders" class="page">
     <div class="section-header"><div class="section-title">訂單管理</div></div>
     <div class="search-bar">
-      <input type="text" id="search-input" placeholder="搜索電話、姓名、訂單號..." oninput="renderOrders()">
+      <input type="text" id="search-input" placeholder="搜索電話、姓名、訂單號..." oninput="renderOrdersDebounced()">
+      <input type="month" id="search-month" onchange="renderOrders()" title="按月份篩選" style="flex:0 0 auto;min-width:130px;">
       <input type="date" id="search-date-from" onchange="renderOrders()" placeholder="開始日期" title="開始日期">
       <input type="date" id="search-date-to" onchange="renderOrders()" placeholder="結束日期" title="結束日期">
       <select id="search-store" onchange="renderOrders()">
@@ -1438,7 +1439,13 @@ function genId(){
 function fmt(iso){if(!iso)return'—';const d=new Date(iso);return`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;}
 function fmtDT(iso){if(!iso)return'—';const d=new Date(iso);return`${fmt(iso)} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
 function daysSince(iso){return Math.floor((Date.now()-new Date(iso).getTime())/86400000);}
-function isOverdue(o){return o.status==='pending'&&daysSince(o.createdAt)>=7;}
+function getFollowUpDays(o){return o.followUpDays||7;}
+function needsAutoFollowUp(o){
+  if(o.status==='done') return false;
+  if(o.followUp) return false; // already manually marked
+  return daysSince(o.createdAt)>=getFollowUpDays(o);
+}
+function isOverdue(o){return needsAutoFollowUp(o)||( o.followUp&&o.status!=='done');}
 function storeTag(s){const m={'俾利喇店':'#3A7BD5','下環店':'#2E9E6A','上門收送':'#9B5EBF'};const c=m[s]||'#999';return`<span style="background:${c}22;color:${c};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${s}</span>`;}
 function getMemberLevel(bal){
   if(bal>=5000)return{label:'白金會員',color:'#9B59B6'};
@@ -3030,7 +3037,7 @@ function renderDashboard(){
   const today=new Date(todayStr+'T00:00:00+08:00').toDateString();
   const pending=orders.filter(o=>o.status==='pending'||o.status==='confirmed');
   const doneToday=orders.filter(o=>o.status==='done'&&o.completedAt&&o.completedAt.startsWith(todayStr));
-  const overdue=pending.filter(isOverdue);
+  const overdue=orders.filter(o=>needsAutoFollowUp(o)||( o.followUp&&o.status!=='done'));
 
   // ── Compute today's payments breakdown ──
   // RULE: Only count orders CREATED today (Macau business date). No cross-day mixing.
@@ -3253,15 +3260,27 @@ function renderDashboard(){
 
 // ==================== FOLLOW-UP TRACKING ====================
 const FOLLOWUP_TAGS=['已通知客，未取','未完成','催單'];
+const FOLLOWUP_DAYS_OPTIONS=[{label:'7天（預設）',val:7},{label:'14天',val:14},{label:'1個月',val:30}];
 function followUpNoteHTML(o){
-  if(!o.followUp) return '';
   const cur=o.followUpNote||'';
+  const curDays=getFollowUpDays(o);
+  const autoAlert=needsAutoFollowUp(o);
+  // Days selector — always visible for non-done orders
+  const daysSelector=`<div style="margin-bottom:8px;">
+    <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">⏰ 幾天後開始提醒跟單：</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">${FOLLOWUP_DAYS_OPTIONS.map(d=>{
+      const sel=curDays===d.val;
+      return `<button onclick="setFollowUpDays('${o.id}',${d.val})" style="padding:4px 12px;border-radius:20px;border:1.5px solid ${sel?'#3A7BD5':'var(--border)'};background:${sel?'#3A7BD5':'transparent'};color:${sel?'#fff':'var(--text-muted)'};font-size:12px;font-weight:600;cursor:pointer;">${sel?'✓ ':''}${d.label}</button>`;
+    }).join('')}</div>
+  </div>`;
+  if(!o.followUp&&!autoAlert) return `<div style="background:#F5F5F5;border-radius:10px;padding:10px;">${daysSelector}</div>`;
   const tags=FOLLOWUP_TAGS.map(t=>{
     const sel=cur===t;
-    return `<button onclick="setFollowUpTag('${o.id}','${t}')" style="padding:5px 12px;border-radius:20px;border:1.5px solid ${sel?'#F5A623':'var(--border)'};background:${sel?'#F5A623':'transparent'};color:${sel?'#fff':'var(--text-muted)'};font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">${sel?'✓ ':''}{${t}}</button>`;
+    return `<button onclick="setFollowUpTag('${o.id}','${t}')" style="padding:5px 12px;border-radius:20px;border:1.5px solid ${sel?'#F5A623':'var(--border)'};background:${sel?'#F5A623':'transparent'};color:${sel?'#fff':'var(--text-muted)'};font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">${sel?'✓ ':''}${t}</button>`;
   }).join('');
   return `<div style="background:#FFF8F0;border:1.5px solid #F5A623;border-radius:10px;padding:10px;">
     <div style="font-size:12px;color:#E07800;font-weight:700;margin-bottom:8px;">📝 跟單狀態</div>
+    ${daysSelector}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${tags}</div>
     <div style="display:flex;gap:6px;align-items:center;">
       <input id="followup-note-input" type="text" placeholder="其他備註…" value="${cur&&!FOLLOWUP_TAGS.includes(cur)?cur:''}" style="flex:1;padding:7px 10px;border:1px solid #F5A623;border-radius:8px;font-family:inherit;font-size:13px;outline:none;background:#fff;">
@@ -3299,6 +3318,15 @@ function setFollowUpTag(orderId, tag){
   saveOrders(orders);
   renderOrders();
   renderDashboard();
+  openOrderModal(orderId);
+}
+function setFollowUpDays(orderId, days){
+  const idx=orders.findIndex(o=>o.id===orderId);
+  if(idx<0) return;
+  if(days===7) delete orders[idx].followUpDays;
+  else orders[idx].followUpDays=days;
+  saveOrders(orders);
+  renderOrders();
   openOrderModal(orderId);
 }
 function saveFollowUpNote(orderId){
@@ -3363,8 +3391,11 @@ function phoneSimilarity(a, b){
   return diff;
 }
 
+let _renderOrdersTimer=null;
+const renderOrdersDebounced=()=>{clearTimeout(_renderOrdersTimer);_renderOrdersTimer=setTimeout(renderOrders,80);};
 function renderOrders(){
   const q=(document.getElementById('search-input')?.value||'').trim();
+  const monthFilter=document.getElementById('search-month')?.value||''; // YYYY-MM
   const dateFrom=document.getElementById('search-date-from')?.value||'';
   const dateTo=document.getElementById('search-date-to')?.value||'';
   const storeFilter=document.getElementById('search-store')?.value||'';
@@ -3382,8 +3413,9 @@ function renderOrders(){
     const oStore=normalizeStore(o.store);
     if(storeFilter&&oStore!==storeFilter) return false;
     const oDate=(o.createdAt||'').slice(0,10);
-    if(dateFrom&&oDate<dateFrom) return false;
-    if(dateTo&&oDate>dateTo) return false;
+    if(monthFilter&&!oDate.startsWith(monthFilter)) return false;
+    if(!monthFilter&&dateFrom&&oDate<dateFrom) return false;
+    if(!monthFilter&&dateTo&&oDate>dateTo) return false;
     if(!q) return true;
     const ql=q.toLowerCase();
     return o.custPhone.includes(q)||o.custName.toLowerCase().includes(ql)||o.id.toLowerCase().includes(ql)||(o.items||[]).some(i=>(i.label||'').toLowerCase().includes(ql));
@@ -3450,10 +3482,10 @@ function renderOrders(){
   // Order count summary bar
   const countBar=document.getElementById('order-count-bar');
   if(countBar){
-    const hasFilter=q||dateFrom||dateTo||storeFilter;
+    const hasFilter=q||monthFilter||dateFrom||dateTo||storeFilter;
     if(hasFilter){
       const storeName=storeFilter||'全部店鋪';
-      const dateLabel=(dateFrom||dateTo)?(` ${dateFrom||'…'} ~ ${dateTo||'…'}`): '';
+      const dateLabel=monthFilter?` ${monthFilter}`:(dateFrom||dateTo?` ${dateFrom||'…'} ~ ${dateTo||'…'}`:'')
       countBar.style.display='block';
       countBar.innerHTML=`📊 <b style="color:var(--text);">${storeName}${dateLabel}</b> 篩選結果：<b style="color:var(--sun);font-size:15px;">${all.length}</b> 張訂單（待取件 ${pendingAndConfirmed.length}　未付清 ${unpaid.length}　已完成 ${done.length}）`;
     } else {
@@ -3461,13 +3493,36 @@ function renderOrders(){
     }
   }
 
-  // Follow-up tab
+  // Follow-up tab — categorized
   const followupEl=document.getElementById('followup-orders-list');
   const followupTabBtn=document.getElementById('tab-btn-followup');
   if(followupEl){
-    if(followupAll.length>0){
-      followupEl.innerHTML=followupAll.map(o=>orderCardHTML(o)).join('');
-      if(followupTabBtn) followupTabBtn.innerHTML='🔔 跟單 <span style="background:#E07800;color:#fff;font-size:10px;border-radius:8px;padding:1px 6px;margin-left:2px;">'+followupAll.length+'</span>';
+    // Auto-overdue (not manually marked, but past threshold)
+    const autoOverdue=orders.filter(o=>needsAutoFollowUp(o));
+    // Manually marked
+    const manualFollow=orders.filter(o=>o.followUp&&o.status!=='done');
+    // Split manual by tag
+    const notified=manualFollow.filter(o=>o.followUpNote==='已通知客，未取');
+    const incomplete=manualFollow.filter(o=>o.followUpNote==='未完成'||o.followUpNote==='催單');
+    const otherFollow=manualFollow.filter(o=>!o.followUpNote||(!['已通知客，未取','未完成','催單'].includes(o.followUpNote)));
+    const totalCount=autoOverdue.length+manualFollow.length;
+
+    function groupHTML(title, color, items){
+      if(!items.length) return '';
+      return `<div style="margin-bottom:14px;">
+        <div style="font-size:11px;font-weight:700;color:${color};background:${color}18;padding:4px 12px;border-radius:20px;display:inline-block;margin-bottom:8px;">${title}（${items.length}張）</div>
+        ${items.map(o=>orderCardHTML(o)).join('')}
+      </div>`;
+    }
+
+    if(totalCount>0){
+      let html='';
+      html+=groupHTML('⚠️ 自動提醒 — 超過跟進期限','#E05252',autoOverdue);
+      html+=groupHTML('📞 已通知客，未取','#9B5EBF',notified);
+      html+=groupHTML('🔧 未完成 / 催單','#E07800',incomplete);
+      html+=groupHTML('🔔 其他跟單','#3A7BD5',otherFollow);
+      followupEl.innerHTML=html;
+      if(followupTabBtn) followupTabBtn.innerHTML='🔔 跟單 <span style="background:#E07800;color:#fff;font-size:10px;border-radius:8px;padding:1px 6px;margin-left:2px;">'+totalCount+'</span>';
     } else {
       followupEl.innerHTML='<div class="empty-state"><div class="icon">🔔</div>沒有需要跟進的訂單</div>';
       if(followupTabBtn) followupTabBtn.innerHTML='🔔 跟單';
