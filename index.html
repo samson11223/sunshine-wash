@@ -1006,15 +1006,18 @@ function applyCloudKey(key, rawCloudVal, applyFn) {
   if(cloudTs > 0 && localWriteTs > cloudTs) return false;
   if(cloudTs === 0 && localWriteTs > 0 && (Date.now() - localWriteTs) < 60000) return false;
   // === SAFETY: never overwrite real local data with empty/tiny cloud data ===
+  // If cloud has suspiciously few records vs local, block the overwrite
   if(key === 'orders' || key === 'members') {
     const localRaw = localStorage.getItem('cf_' + key);
     const localData = localRaw ? JSON.parse(localRaw) : [];
     const localCount = Array.isArray(localData) ? localData.length : 0;
     const cloudCount = Array.isArray(cloudData) ? cloudData.length : 0;
+    // Block if: local has 5+ records AND cloud has zero (empty wipe protection)
     if(localCount >= 5 && cloudCount === 0) {
       console.warn(`[Safety] Blocked empty cloud overwrite for ${key}: local=${localCount}, cloud=${cloudCount}`);
       return false;
     }
+    // Block if: local has significantly more records than cloud (>50% drop) AND cloud ts is not much newer
     if(localCount > 10 && cloudCount < localCount * 0.5 && cloudTs < localWriteTs + 3600000) {
       console.warn(`[Safety] Blocked suspicious cloud overwrite for ${key}: local=${localCount}, cloud=${cloudCount}`);
       return false;
@@ -1482,12 +1485,14 @@ async function checkCloudOrders(){
     const d=await r.json();
     const cloudOrders=d.orders?.value||d.orders||[];
     const cloudMembers=d.members?.value||d.members||[];
+    const cloudCredits=d.credits?.value||d.credits||[];
     res.style.color='var(--info)';
-    res.textContent=`☁ 雲端：${cloudOrders.length} 張訂單，${cloudMembers.length} 個會員`;
+    res.textContent=`☁ 雲端：${cloudOrders.length} 張訂單，${cloudMembers.length} 個會員，${cloudCredits.length} 個充值帳戶`;
   }catch(e){res.style.color='var(--danger)';res.textContent='查詢失敗：'+e.message;}
 }
 async function emergencyPushAll(){
-  if(!confirm(`確定強制上傳本機 ${orders.length} 張訂單到雲端？（會覆蓋雲端現有數據）`)) return;
+  const credits=loadCredits();
+  if(!confirm(`確定強制上傳本機所有數據到雲端？\n訂單：${orders.length} 張\n會員：${members.length} 個\n充值帳戶：${credits.length} 個\n（會覆蓋雲端現有數據）`)) return;
   const res=document.getElementById('emergency-sync-result');
   const btn=document.getElementById('btn-emergency-push');
   btn.disabled=true; res.style.color=''; res.textContent='正在上傳...';
@@ -1495,12 +1500,15 @@ async function emergencyPushAll(){
     const ts=Date.now();
     _localWriteTs[ORDERS_KEY]=ts;
     _localWriteTs[MEMBERS_KEY]=ts;
+    _localWriteTs[CREDITS_KEY]=ts;
     localStorage.setItem('cf_orders_local_ts',String(ts));
     localStorage.setItem('cf_members_local_ts',String(ts));
+    localStorage.setItem('cf_credits_local_ts',String(ts));
     await pushToCloud(ORDERS_KEY, orders);
     await pushToCloud(MEMBERS_KEY, members);
+    await pushToCloud(CREDITS_KEY, credits);
     res.style.color='green';
-    res.textContent=`✅ 上傳成功！${orders.length} 張訂單、${members.length} 個會員已同步到雲端`;
+    res.textContent=`✅ 上傳成功！${orders.length} 張訂單、${members.length} 個會員、${credits.length} 個充值帳戶已同步到雲端`;
   }catch(e){res.style.color='var(--danger)';res.textContent='上傳失敗：'+e.message;}
   finally{btn.disabled=false;}
 }
@@ -3021,7 +3029,9 @@ function renderDashboard(){
   };
 
   orders.forEach(o=>{
-    const store=o.store||'其他';
+    const rawStore=o.store||'其他';
+    // Map legacy store name to current name
+    const store=rawStore==='高士德店'?'俾利喇店':rawStore;
     if(!storePayMap[store]) storePayMap[store]={現金:0,收銀機:0,網銀轉賬:0,付款碼:0,充值扣除:0,total:0,oldRevToday:0,unpaid:0,orderTotal:0,orderCount:0,orderIds:[]};
     const s=storePayMap[store];
     const orderDate=toMacauBizDate(o.createdAt);
